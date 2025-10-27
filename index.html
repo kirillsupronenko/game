@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gravity Flip</title>
+<style>
+  body {
+    margin: 0;
+    background: #0a0f1f;
+    color: #eee;
+    font-family: sans-serif;
+    overflow: hidden;
+  }
+  #game {
+    display: block;
+    margin: 0 auto;
+    background: #101830;
+  }
+  #hud {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    font-size: 14px;
+    color: #7dd3fc;
+  }
+</style>
+</head>
+<body>
+<canvas id="game" width="800" height="600"></canvas>
+<div id="hud">← → — движение | ↑ — прыжок | G — переворот гравитации</div>
+
+<script>
+// ====== НАСТРОЙКИ ======
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const W = canvas.width;
+const H = canvas.height;
+
+const gravityPower = 900; // сила гравитации
+let gravity = {x: 0, y: 1}; // направление гравитации (вниз)
+const keys = {};
+
+// ====== ИГРОК ======
+const player = {
+  x: 100,
+  y: 500,
+  w: 30,
+  h: 40,
+  vx: 0,
+  vy: 0,
+  speed: 250,
+  jumpPower: 420,
+  onGround: false
+};
+
+// ====== УРОВЕНЬ ======
+const level = [
+  {x: 0, y: 580, w: 800, h: 20}, // пол
+  {x: 0, y: 0, w: 20, h: 600},   // левая стена
+  {x: 780, y: 0, w: 20, h: 600}, // правая стена
+  {x: 200, y: 450, w: 120, h: 20},
+  {x: 400, y: 350, w: 120, h: 20},
+  {x: 600, y: 250, w: 120, h: 20}
+];
+
+const goal = {x: 720, y: 210, w: 40, h: 40};
+
+// ====== УПРАВЛЕНИЕ ======
+window.addEventListener("keydown", e => {
+  keys[e.key.toLowerCase()] = true;
+  if (e.key.toLowerCase() === "g") flipGravity();
+});
+window.addEventListener("keyup", e => keys[e.key.toLowerCase()] = false);
+
+// ====== ЛОГИКА ======
+function flipGravity() {
+  // поворот гравитации на 90° по часовой стрелке
+  const gx = gravity.x;
+  gravity.x = gravity.y;
+  gravity.y = -gx;
+}
+
+function rectsCollide(a, b) {
+  return (
+    a.x < b.x + b.w &&
+    a.x + a.w > b.x &&
+    a.y < b.y + b.h &&
+    a.y + a.h > b.y
+  );
+}
+
+function update(dt) {
+  // управление
+  const tangent = {x: gravity.y, y: -gravity.x}; // направление вдоль поверхности
+  let move = 0;
+  if (keys["arrowleft"] || keys["a"]) move -= 1;
+  if (keys["arrowright"] || keys["d"]) move += 1;
+  player.vx = tangent.x * move * player.speed;
+  player.vy = tangent.y * move * player.speed + player.vy; // сохраняем гравитацию
+
+  // гравитация
+  player.vx += gravity.x * gravityPower * dt;
+  player.vy += gravity.y * gravityPower * dt;
+
+  // движение
+  player.x += player.vx * dt;
+  player.y += player.vy * dt;
+
+  // столкновения
+  player.onGround = false;
+  for (let s of level) {
+    if (rectsCollide(player, s)) {
+      // вычисляем, с какой стороны столкновение
+      const dx1 = s.x + s.w - player.x;
+      const dx2 = player.x + player.w - s.x;
+      const dy1 = s.y + s.h - player.y;
+      const dy2 = player.y + player.h - s.y;
+      const minX = Math.min(dx1, dx2);
+      const minY = Math.min(dy1, dy2);
+
+      if (minX < minY) {
+        // горизонтальное столкновение
+        if (dx1 < dx2) player.x = s.x + s.w;
+        else player.x = s.x - player.w;
+        player.vx = 0;
+      } else {
+        // вертикальное столкновение
+        if (dy1 < dy2) player.y = s.y + s.h;
+        else player.y = s.y - player.h;
+        player.vy = 0;
+
+        // проверка: стоим ли мы на поверхности в направлении гравитации
+        if ((gravity.y > 0 && player.y + player.h === s.y) ||
+            (gravity.y < 0 && player.y === s.y + s.h) ||
+            (gravity.x > 0 && player.x + player.w === s.x) ||
+            (gravity.x < 0 && player.x === s.x + s.w)) {
+          player.onGround = true;
+        }
+      }
+    }
+  }
+
+  // прыжок
+  if ((keys["arrowup"] || keys["w"] || keys[" "]) && player.onGround) {
+    player.vx -= gravity.x * player.jumpPower;
+    player.vy -= gravity.y * player.jumpPower;
+    player.onGround = false;
+  }
+
+  // проверка достижения цели
+  if (rectsCollide(player, goal)) {
+    alert("Поздравляю! Ты прошёл уровень!");
+    reset();
+  }
+}
+
+function reset() {
+  player.x = 100;
+  player.y = 500;
+  player.vx = player.vy = 0;
+  gravity = {x: 0, y: 1};
+}
+
+// ====== РЕНДЕР ======
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  // платформы
+  ctx.fillStyle = "#16263f";
+  for (let s of level) ctx.fillRect(s.x, s.y, s.w, s.h);
+
+  // цель
+  ctx.fillStyle = "#22c55e";
+  ctx.fillRect(goal.x, goal.y, goal.w, goal.h);
+
+  // игрок
+  ctx.fillStyle = "#7dd3fc";
+  ctx.fillRect(player.x, player.y, player.w, player.h);
+}
+
+// ====== ГЛАВНЫЙ ЦИКЛ ======
+let last = performance.now();
+function loop(now) {
+  const dt = (now - last) / 1000;
+  last = now;
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+
+reset();
+loop(performance.now());
+</script>
+</body>
+</html>
